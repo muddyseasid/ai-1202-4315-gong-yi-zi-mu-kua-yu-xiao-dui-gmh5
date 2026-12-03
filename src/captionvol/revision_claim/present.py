@@ -1,7 +1,10 @@
 from collections import defaultdict
 
+from ..domain import CONFIG
+from .quota import QuotaSettings, apply_chain_quotas
 
-def public_entry(chosen, rank):
+
+def public_entry(chosen, rank, annotation=None):
     card = chosen.hit
     view = {key:card.row[key] for key in ('key','group','revision','label')}
     view.update(details=dict(chosen.details.items()),reason=chosen.reason,until=card.row['closes'])
@@ -9,18 +12,24 @@ def public_entry(chosen, rank):
     view['sources'] = [how for how in card.routes]
     view['matched'] = [span for span in card.overlap]
     view['score'] = round(chosen.value,6)
+    if annotation is not None:
+        view['quota'] = annotation
+        # 配额层的全局出单分与名次同源，保证片单分数不随配额插入倒挂。
+        view['score'] = annotation['sheet_score']
     return view
 
 
 def compile_result(frame, query, retrieved, decided):
     classifications = defaultdict(int)
-    whitelist = []
-    for candidate in decided.allowed:
-        if len(whitelist) >= frame.size:
-            break
-        whitelist.append(public_entry(candidate,1+len(whitelist)))
     for rejected in decided.withheld:
         classifications[rejected.reason] += 1
+    settings = QuotaSettings.from_document(
+        CONFIG.get('chain_quota', {}), frame.quota_override, query.facts)
+    plan = apply_chain_quotas(decided.allowed, settings,
+                              limit=frame.size, at=frame.at, facts=query.facts)
+    quota_report = plan.report
+    whitelist = [public_entry(candidate, rank, plan.annotations.get(candidate.hit.row['key']))
+                 for rank, candidate in enumerate(plan.ordered, 1)]
     eligibility = len(decided.allowed)
     excluded = sum(classifications.values())
     if eligibility+excluded != len(retrieved.hits):
@@ -28,7 +37,14 @@ def compile_result(frame, query, retrieved, decided):
     probable = sum(any(term in entry['matched'] for entry in whitelist) for term in query.positive)
     report = {'query_coverage':probable/max(1,len(query.positive)),'withheld':excluded,'eligible':eligibility,
               'rendered':len(whitelist),'considered':excluded+eligibility,'indexed':retrieved.pool_size}
-    return whitelist,classifications,report
+    # 倒排召回的融合名次与配额层裁决序/出单序同单对账：改版后三者都按当前版号现算。
+    quota_report['recall_order'] = [hit.row['key'] for hit in retrieved.hits]
+    quota_report['withheld'] = {
+        reason: sorted(candidate.hit.row['key'] for candidate in decided.withheld
+                       if candidate.reason == reason)
+        for reason in sorted(classifications)
+    }
+    return whitelist,classifications,report,quota_report
 
 
 from collections import Counter
@@ -41,13 +57,14 @@ from ..primitives import Problem
 def render(frame, terms, retrieval, policy):
     if terms.edition != policy.edition or retrieval.edition != terms.edition:
         raise Problem('RECEIPT_VERSION_MISMATCH', status=409)
-    entries, reasons, metrics = compile_result(frame, terms, retrieval, policy)
+    entries, reasons, metrics, quota_report = compile_result(frame, terms, retrieval, policy)
     receipt = {'status':'matched' if entries else 'insufficient_evidence', 'operation':'find-cues',
                'rows':entries, 'metrics':metrics, 'filters':dict(sorted(reasons.items())),
                'query':{'effective':terms.changed,'follows_context':terms.carried,
                         'changes':[asdict(span) for span in terms.rewrites]},
                'business_checks':policy.review,'retrieval_paths':retrieval.route_counts, 'versions':{'terms':terms.edition,'index':retrieval.edition,
                    'policy':policy.edition,'receipt':policy.edition},
+               'chain_quota':quota_report,'quota_sheet':quota_report,
                'business_result':operational_view(entries,reasons,terms), 'cue_revisions': cue_revisions(entries,metrics)}
     return Receipt(policy.edition, terms.stamp, policy.signal_head, frame.request, receipt)
 

@@ -12,7 +12,7 @@
 | M4 | 多路检索 | 先检验可见范围，再融合文本倒排与第二条检索路径。 | `src/captionvol/cue_search/service.py`、`src/captionvol/cue_search/postings.py` | `tests/test_recall.py` |
 | M5 | 业务裁决 | 把候选裁决为可接受或排除，记录业务依据和必要的数值。 | `src/captionvol/language_clearance/service.py`、`src/captionvol/language_clearance/clearance_rules.py` | `tests/test_policy.py` |
 | M6 | 线上事件 | 把停用、授权、观测和预约事件绑定在对象修订与生效时刻上。 | `src/captionvol/credit_reviews/service.py`、`src/captionvol/credit_reviews/fold.py` | `tests/test_events.py` |
-| M7 | 响应记录 | 记载查询序号与裁决，产生可对账的结果及操作证据。 | `src/captionvol/revision_claim/service.py`、`src/captionvol/revision_claim/present.py` | `tests/test_receipt.py` |
+| M7 | 响应记录 | 记载查询序号与裁决，产生可对账的结果及操作证据；按语链配额编排可认领片单与剩余名额。 | `src/captionvol/revision_claim/service.py`、`src/captionvol/revision_claim/present.py`、`src/captionvol/revision_claim/quota.py` | `tests/test_receipt.py`、`tests/test_chain_quota.py` |
 
 ## 运行约束与回归验证
 
@@ -30,3 +30,17 @@
 | TRAP-54 | 词典更新时旧检索条目被复用 | 联动更新各阶段版本与输入指纹 | `src/captionvol/translation_versions/service.py` | `tests/test_receipt.py::TestReceipt::test_revision_invalidates_every_stage_and_returns_from_new_process` |
 
 变动的完整示例在 `sample_data/caption-drops.json`。依次执行登记、发布、正常查询、线上事件、退化查询、增量发布及回滚，由 `demo` 在独立台账重放。
+
+## 语链配额片单扩展（`tests/test_chain_quota.py`）
+
+在 M7 出单层新增 `revision_claim/quota.py`，策略配置位于 `configs/catalog.json` 的 `chain_quota` 段，请求可用顶层 `quota` 覆盖。需求边界与测试对应：
+
+| 边界情形 | 处理 | 测试 |
+|---|---|---|
+| 前排只剩末席时小语种中转片仍可入单 | 显式链配额 + 小语种链 `minority_reserve` 保留席；配额只决定成员，出单按全局优先级排序 | `TestChainQuotaSheet::test_minority_relay_takes_last_seat_without_order_inversion`、`test_http_entry_carries_quota_sheet` |
+| 字幕密集的急片赶在到期前被看到 | 优先级含字幕密度（段/秒）× 到期压力分量，急片居首且 `until` 为到期时刻 | `test_dense_urgent_film_is_surfaced_before_deadline` |
+| 配额不得造成排序倒挂 | 入单后统一按 `sheet_score` 降序、key 兜底；行 `score` 与名次同源且单调；分配器对乱序输入结果不变 | `test_allocator_never_places_low_match_quota_pick_above_high_match_urgent`、上述末席测试的单调性断言 |
+| 某条语言链无合格片 | `hold` 留空并报 `remaining_slots`/`held_quota_slots`/链级 `remaining`；`crossfill` 跨链补位排满 | `test_hold_mode_leaves_vacant_quota_and_states_remaining`、`test_crossfill_mode_reassigns_vacant_chain_quota` |
+| 片源改版后倒排召回与出单顺序同步改判 | 倒排 `Postings` 按版号指纹缓存重建；召回、裁决、配额单均绑定同一新版号并每次现算 | `test_source_redesign_rejudges_recall_and_sheet_in_lockstep` |
+| 已认领片同时退出召回裁决序与片单 | 认领锁在 M5 落判 `CUE_REVIEW_ALREADY_CLAIMED`，进入 `withheld` 与报告 `withheld`，不进 `candidate_order`/`sheet_order`/`rows`，审计原因保留 | `test_claimed_film_exits_quota_candidate_order_and_sheet`（既有 `test_events.py::test_claim_requires_matching_language_path_and_locks_the_track` 守审计侧） |
+| 配置/覆盖非法或默认配置兼容 | `QUOTA_*` 400 错误；默认 `catalog.json` 配额下样例查询仍只出 `desk-a` 且旧契约不变 | `test_invalid_quota_override_is_rejected`、`test_settings_merge_request_override_over_config`、`test_shipped_config_quota_section_keeps_sample_entry_contract` |

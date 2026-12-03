@@ -13,6 +13,8 @@ python3 -m unittest
 
 `demo` 使用临时台账，输出 `normal`、`degraded`、`updated` 与 `restored` 四个阶段。`initial_import.quarantine` 给出异常行号。`versions` 对应本次使用的词典、索引和业务裁决版号。`business_result` 是无障碍字幕协调员需要读取的结果。
 
+`find-cues` 的回执在原有 `rows` 之外新增 `chain_quota`（别名 `quota_sheet`）语链配额核算单：按 `configs/catalog.json` 的 `chain_quota` 配额编排可认领片单，小语种中转链保留末席，字幕密集的急片按密度与到期压力参与全局排序；缺额可按配置 `hold` 留空（写明 `remaining_slots` 与链级 `remaining`）或 `crossfill` 跨链补位；配额只决定入单成员，出单顺序始终按全局优先级，不产生排序倒挂。单次查询可用请求顶层 `quota` 覆盖策略，契约见 [接口与数据说明](docs/SPEC.md#语链配额片单)，行为回归见 `tests/test_chain_quota.py`（`python3 -m unittest tests.test_chain_quota` 或 `pytest -q`）。
+
 ## 常用命令
 
 ```bash

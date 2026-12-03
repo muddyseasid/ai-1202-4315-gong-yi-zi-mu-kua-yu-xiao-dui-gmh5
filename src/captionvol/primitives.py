@@ -150,6 +150,7 @@ class RequestFrame:
     size: int
     facts: dict
     follows: str | None
+    quota_override: dict | None = None
 
     @classmethod
     def read(cls, message, actor):
@@ -157,6 +158,9 @@ class RequestFrame:
         facts = record(message.get('facts', {}), 'facts')
         if len(facts) > 32:
             raise Problem('TOO_MANY_FACTS')
+        quota = message.get('quota')
+        if quota is not None and type(quota) is not dict:
+            raise Problem('QUOTA_CONFIG_REQUIRED', 'quota')
         return cls(
             actor,
             text(message.get('query'), 'query', 280, blank=prior is not None),
@@ -165,4 +169,5 @@ class RequestFrame:
             integer(message.get('limit', 5), 'limit', 1, 20),
             facts,
             key(prior, 'follows') if prior is not None else None,
+            quota,
         )

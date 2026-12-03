@@ -22,5 +22,37 @@
     }
   },
   "market": "caption",
-  "title": "公益字幕跨语校对"
+  "title": "公益字幕跨语校对",
+  "chain_quota": {
+    "enabled": true,
+    "shortfall": "crossfill",
+    "minority_reserve": 1,
+    "urgency_window_seconds": 7200,
+    "density_reference_cues_per_second": 0.2,
+    "match_weight": 0.5,
+    "work_weight": 0.2,
+    "urgency_weight": 0.3,
+    "minority_relays": [
+      "af", "am", "ar", "az", "bg", "bn", "bs", "ca", "cs", "da", "el", "et", "fa",
+      "fi", "fr", "gu", "he", "hi", "hr", "hu", "id", "is", "it", "ja", "ka", "kk",
+      "km", "ko", "lo", "lt", "lv", "mk", "ml", "mn", "ms", "mr", "my", "ne", "nl",
+      "no", "pa", "pl", "pt", "ro", "ru", "si", "sk", "sl", "sq", "sr", "sv", "sw",
+      "ta", "te", "th", "tk", "tl", "tr", "uk", "ur", "uz", "vi", "xh", "yi", "zu"
+    ],
+    "rules": [
+      {
+        "source_lang": "en",
+        "target_lang": "yue",
+        "relay": "zh",
+        "slots": 5
+      },
+      {
+        "source_lang": "en",
+        "target_lang": "yue",
+        "relay": "fr",
+        "slots": 1,
+        "minority": true
+      }
+    ]
+  }
 }
